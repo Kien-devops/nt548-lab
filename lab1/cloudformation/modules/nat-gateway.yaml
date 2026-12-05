@@ -1,0 +1,35 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: "NT548 Lab 1 - NAT Gateway and Elastic IP Module"
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: nt548-lab1
+  PublicSubnetId:
+    Type: AWS::EC2::Subnet::Id
+
+Resources:
+  NatEIP:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-nat-eip"
+
+  NatGateway:
+    Type: AWS::EC2::NatGateway
+    Properties:
+      AllocationId: !GetAtt NatEIP.AllocationId
+      SubnetId: !Ref PublicSubnetId
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-nat-gw"
+
+Outputs:
+  NatGatewayId:
+    Description: NAT Gateway ID
+    Value: !Ref NatGateway
+  NatPublicIp:
+    Description: Elastic IP address of the NAT Gateway
+    Value: !Ref NatEIP

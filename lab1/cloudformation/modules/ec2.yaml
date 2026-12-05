@@ -1,0 +1,78 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: "NT548 Lab 1 - Public and Private EC2 Instances Module"
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: nt548-lab1
+  PublicSubnetId:
+    Type: AWS::EC2::Subnet::Id
+  PrivateSubnetId:
+    Type: AWS::EC2::Subnet::Id
+  PublicSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+  PrivateSecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+  InstanceType:
+    Type: String
+    Default: t3.micro
+  AmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+  KeyName:
+    Type: String
+    Default: ""
+
+Conditions:
+  HasKeyName: !Not [!Equals [!Ref KeyName, ""]]
+
+Resources:
+  PublicEC2Instance:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref AmiId
+      InstanceType: !Ref InstanceType
+      KeyName: !If [HasKeyName, !Ref KeyName, !Ref "AWS::NoValue"]
+      NetworkInterfaces:
+        - AssociatePublicIpAddress: true
+          DeviceIndex: "0"
+          SubnetId: !Ref PublicSubnetId
+          GroupSet:
+            - !Ref PublicSecurityGroupId
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-public-ec2"
+        - Key: Tier
+          Value: public
+
+  PrivateEC2Instance:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref AmiId
+      InstanceType: !Ref InstanceType
+      KeyName: !If [HasKeyName, !Ref KeyName, !Ref "AWS::NoValue"]
+      NetworkInterfaces:
+        - AssociatePublicIpAddress: false
+          DeviceIndex: "0"
+          SubnetId: !Ref PrivateSubnetId
+          GroupSet:
+            - !Ref PrivateSecurityGroupId
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-private-ec2"
+        - Key: Tier
+          Value: private
+
+Outputs:
+  PublicInstanceId:
+    Description: Public EC2 Instance ID
+    Value: !Ref PublicEC2Instance
+  PublicInstancePublicIp:
+    Description: Public IP of the Public EC2 Instance
+    Value: !GetAtt PublicEC2Instance.PublicIp
+  PrivateInstanceId:
+    Description: Private EC2 Instance ID
+    Value: !Ref PrivateEC2Instance
+  PrivateInstancePrivateIp:
+    Description: Private IP of the Private EC2 Instance
+    Value: !GetAtt PrivateEC2Instance.PrivateIp
