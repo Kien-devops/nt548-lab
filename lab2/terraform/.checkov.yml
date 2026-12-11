@@ -12,3 +12,5 @@ skip-check:
   - CKV2_AWS_11
   # IAM instance profile is omitted because EC2 instances are only used for SSH connectivity testing
   - CKV2_AWS_41
+  # Security groups are attached to EC2 instances across modules via outputs (Checkov cross-module false positive)
+  - CKV2_AWS_5
