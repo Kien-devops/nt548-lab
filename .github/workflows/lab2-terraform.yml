@@ -1,0 +1,157 @@
+name: "NT548 Lab 2 - Terraform CI/CD"
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - "lab2/terraform/**"
+      - ".github/workflows/lab2-terraform.yml"
+  pull_request:
+    branches:
+      - main
+      - master
+    paths:
+      - "lab2/terraform/**"
+      - ".github/workflows/lab2-terraform.yml"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Terraform action to execute"
+        required: true
+        default: "plan"
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+      allowed_ssh_cidr:
+        description: "Trusted IPv4 CIDR allowed to SSH into Public EC2 (not 0.0.0.0/0)"
+        required: true
+        default: "203.0.113.10/32"
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  TF_WORKING_DIR: lab2/terraform
+  AWS_REGION: ap-southeast-1
+
+jobs:
+  validate-and-security:
+    name: "Validate, Test & Checkov"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.11.4"
+
+      - name: Terraform Format Check
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform fmt -check -recursive
+
+      - name: Terraform Init (No Backend)
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform init -backend=false
+
+      - name: Terraform Validate
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform validate
+
+      - name: Terraform Unit Tests
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform test
+
+      - name: Run Checkov IaC Security Scan
+        run: |
+          python3 -m pip install --no-cache-dir checkov
+          checkov -d "${{ env.TF_WORKING_DIR }}" --config-file "${{ env.TF_WORKING_DIR }}/.checkov.yml"
+
+  plan:
+    name: "Terraform Plan"
+    needs: validate-and-security
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.action == 'plan'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials via OIDC
+        if: vars.AWS_GITHUB_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_GITHUB_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Setup Terraform
+        if: vars.AWS_GITHUB_ROLE_ARN != ''
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.11.4"
+
+      - name: Terraform Init
+        if: vars.AWS_GITHUB_ROLE_ARN != ''
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform init
+
+      - name: Terraform Plan
+        if: vars.AWS_GITHUB_ROLE_ARN != ''
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        env:
+          TF_VAR_allowed_ssh_cidr: ${{ github.event.inputs.allowed_ssh_cidr || '203.0.113.10/32' }}
+        run: terraform plan -no-color
+
+      - name: Skip notice when AWS_GITHUB_ROLE_ARN is unset
+        if: vars.AWS_GITHUB_ROLE_ARN == ''
+        run: echo "AWS_GITHUB_ROLE_ARN repository variable is not set; skipping AWS plan."
+
+  deploy-or-destroy:
+    name: "Terraform Apply / Destroy"
+    needs: validate-and-security
+    if: github.event_name == 'workflow_dispatch' && (github.event.inputs.action == 'apply' || github.event.inputs.action == 'destroy')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate AWS_GITHUB_ROLE_ARN is configured
+        if: vars.AWS_GITHUB_ROLE_ARN == ''
+        run: |
+          echo "ERROR: Repository variable AWS_GITHUB_ROLE_ARN must be configured before apply/destroy."
+          exit 1
+
+      - name: Configure AWS Credentials via OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_GITHUB_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.11.4"
+
+      - name: Terraform Init
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform init
+
+      - name: Terraform Apply
+        if: github.event.inputs.action == 'apply'
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        env:
+          TF_VAR_allowed_ssh_cidr: ${{ github.event.inputs.allowed_ssh_cidr }}
+        run: terraform apply -auto-approve -no-color
+
+      - name: Terraform Destroy
+        if: github.event.inputs.action == 'destroy'
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        env:
+          TF_VAR_allowed_ssh_cidr: ${{ github.event.inputs.allowed_ssh_cidr }}
+        run: terraform destroy -auto-approve -no-color

@@ -1,0 +1,66 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: "NT548 Lab 2 - IAM Role for GitHub Actions OIDC (Terraform CI/CD)"
+
+Parameters:
+  GitHubRepo:
+    Type: String
+    Default: Kien-devops/nt548-lab
+    Description: GitHub repository in owner/name format
+  RoleName:
+    Type: String
+    Default: nt548-lab2-github-actions-role
+  OidcProviderArn:
+    Type: String
+    Default: arn:aws:iam::620306387033:oidc-provider/token.actions.githubusercontent.com
+  TerraformStateBucket:
+    Type: String
+    Default: nt548-lab2-tfstate-620306387033
+
+Resources:
+  GitHubActionsRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Ref RoleName
+      Description: Allows GitHub Actions in Kien-devops/nt548-lab to deploy NT548 Lab 2 Terraform infrastructure
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Ref OidcProviderArn
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              StringLike:
+                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubRepo}:*"
+      Policies:
+        - PolicyName: TerraformStateAccess
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:ListBucket
+                Resource: !Sub "arn:aws:s3:::${TerraformStateBucket}"
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource: !Sub "arn:aws:s3:::${TerraformStateBucket}/lab2/*"
+        - PolicyName: Lab2VpcEc2Management
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ec2:*
+                  - ssm:GetParameter
+                  - ssm:GetParameters
+                Resource: "*"
+
+Outputs:
+  RoleArn:
+    Description: IAM Role ARN to set in GitHub Actions variable AWS_GITHUB_ROLE_ARN
+    Value: !GetAtt GitHubActionsRole.Arn

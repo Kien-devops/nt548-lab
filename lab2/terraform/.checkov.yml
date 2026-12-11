@@ -1,0 +1,14 @@
+framework:
+  - terraform
+
+skip-check:
+  # Public EC2 intentionally receives a public IP in Public Subnet to act as SSH bastion
+  - CKV_AWS_88
+  # Public Subnet intentionally enables map_public_ip_on_launch per Lab 1 & Lab 2 network spec
+  - CKV_AWS_130
+  # Egress 0.0.0.0/0 is required for package updates via IGW/NAT Gateway in lab environment
+  - CKV_AWS_382
+  # VPC Flow Logs are omitted to avoid extra CloudWatch Logs cost in lab scope
+  - CKV2_AWS_11
+  # IAM instance profile is omitted because EC2 instances are only used for SSH connectivity testing
+  - CKV2_AWS_41
