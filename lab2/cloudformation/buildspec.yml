@@ -10,7 +10,7 @@ phases:
     runtime-versions:
       python: 3.12
     commands:
-      - pip install --no-cache-dir cfn-lint taskcat
+      - pip install --no-cache-dir "setuptools<81" cfn-lint taskcat
 
   pre_build:
     commands:
