@@ -1,0 +1,18 @@
+project:
+  name: nt548-lab2
+  regions:
+    - ap-southeast-1
+  s3_bucket: nt548-artifacts-620306387033
+
+tests:
+  lab2-vpc-ec2:
+    template: ./main.yaml
+    parameters:
+      ProjectName: nt548-lab2-taskcat
+      VpcCidr: 10.0.0.0/16
+      PublicSubnetCidr: 10.0.1.0/24
+      PrivateSubnetCidr: 10.0.2.0/24
+      AvailabilityZone: ap-southeast-1a
+      AllowedSshCidr: 203.0.113.10/32
+      InstanceType: t3.micro
+      KeyName: ""

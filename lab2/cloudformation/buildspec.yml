@@ -1,0 +1,66 @@
+version: 0.2
+
+env:
+  variables:
+    AWS_DEFAULT_REGION: ap-southeast-1
+    RUN_TASKCAT_LIVE: "false"
+
+phases:
+  install:
+    runtime-versions:
+      python: 3.12
+    commands:
+      - pip install --no-cache-dir cfn-lint taskcat
+
+  pre_build:
+    commands:
+      - |
+        if [ -d "lab2/cloudformation" ]; then
+          cd lab2/cloudformation
+        fi
+      - echo "=== Running cfn-lint ==="
+      - cfn-lint main.yaml modules/*.yaml
+      - echo "=== Running AWS CloudFormation validate-template ==="
+      - |
+        for tpl in main.yaml modules/*.yaml; do
+          aws cloudformation validate-template --template-body "file://${tpl}" --region "${AWS_DEFAULT_REGION}" >/dev/null
+          echo "Validated: ${tpl}"
+        done
+
+  build:
+    commands:
+      - |
+        if [ -d "lab2/cloudformation" ]; then
+          cd lab2/cloudformation
+        fi
+      - echo "=== Running Taskcat validation ==="
+      - |
+        if [ "${RUN_TASKCAT_LIVE}" = "true" ]; then
+          taskcat test run --no-delete || taskcat test run
+        else
+          taskcat lint
+        fi
+      - echo "=== Packaging nested CloudFormation templates to S3 ==="
+      - |
+        aws cloudformation package \
+          --template-file main.yaml \
+          --s3-bucket "${ARTIFACT_BUCKET}" \
+          --s3-prefix lab2-cfn \
+          --output-template-file packaged.yaml \
+          --region "${AWS_DEFAULT_REGION}"
+      - |
+        python3 - <<'PY'
+        import json, os
+        params = {p["ParameterKey"]: p["ParameterValue"] for p in json.load(open("parameters.json"))}
+        allowed_ssh = os.environ.get("ALLOWED_SSH_CIDR", "").strip()
+        if allowed_ssh:
+            params["AllowedSshCidr"] = allowed_ssh
+        json.dump({"Parameters": params}, open("template-config.json", "w"), indent=2)
+        PY
+
+artifacts:
+  base-directory: lab2/cloudformation
+  discard-paths: yes
+  files:
+    - packaged.yaml
+    - template-config.json
