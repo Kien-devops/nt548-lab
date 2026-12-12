@@ -1,0 +1,3 @@
+ignore_checks:
+  - W3002  # Local relative TemplateURL is resolved by aws cloudformation package
+  - W3005  # Explicit DependsOn kept alongside GetAtt for readability
