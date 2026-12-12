@@ -1,0 +1,125 @@
+pipeline {
+    agent any
+
+    parameters {
+        string(name: 'APP_EC2_HOST', defaultValue: '10.20.1.10', description: 'Private IP of the App EC2 instance')
+        string(name: 'APP_EC2_USER', defaultValue: 'ubuntu', description: 'SSH user on App EC2')
+    }
+
+    environment {
+        IMAGE_PREFIX = 'nt548-lab2'
+        IMAGE_TAG    = "${env.BUILD_NUMBER ?: 'latest'}"
+        SONAR_URL    = 'http://sonarqube:9000'
+        MS_DIR       = 'lab2/microservices'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Unit Tests & Coverage') {
+            steps {
+                dir(env.MS_DIR) {
+                    sh '''
+                        python3 -m venv .venv
+                        . .venv/bin/activate
+                        pip install --no-cache-dir -r catalog-service/requirements.txt
+                        rm -f .coverage coverage.xml test-results-*.xml
+
+                        for svc in catalog-service order-service gateway-service; do
+                            PYTHONPATH="${PWD}/${svc}" pytest \
+                              --cov="${svc}/app" \
+                              --cov-append \
+                              --junitxml="test-results-${svc}.xml" \
+                              "${svc}/tests"
+                        done
+                        coverage xml -o coverage.xml
+                    '''
+                }
+            }
+            post {
+                always {
+                    junit allowEmptyResults: true, testResults: "${env.MS_DIR}/test-results-*.xml"
+                }
+            }
+        }
+
+        stage('SonarQube Scan') {
+            steps {
+                dir(env.MS_DIR) {
+                    withCredentials([string(credentialsId: 'sonarqube-token', variable: 'SONAR_TOKEN')]) {
+                        sh '''
+                            sonar-scanner \
+                              -Dsonar.host.url="${SONAR_URL}" \
+                              -Dsonar.token="${SONAR_TOKEN}"
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('Build Docker Images') {
+            steps {
+                dir(env.MS_DIR) {
+                    sh '''
+                        for svc in catalog-service order-service gateway-service; do
+                            docker build -t "${IMAGE_PREFIX}/${svc}:${IMAGE_TAG}" -t "${IMAGE_PREFIX}/${svc}:latest" "./${svc}"
+                        done
+                    '''
+                }
+            }
+        }
+
+        stage('Trivy Security Scan') {
+            steps {
+                dir(env.MS_DIR) {
+                    sh '''
+                        trivy fs --severity HIGH,CRITICAL --exit-code 0 .
+                        for svc in catalog-service order-service gateway-service; do
+                            trivy image --severity HIGH,CRITICAL --exit-code 0 "${IMAGE_PREFIX}/${svc}:${IMAGE_TAG}"
+                        done
+                    '''
+                }
+            }
+        }
+
+        stage('Deploy to App EC2') {
+            steps {
+                dir(env.MS_DIR) {
+                    sshagent(['app-ec2-ssh-key']) {
+                        sh '''
+                            ssh -o StrictHostKeyChecking=no "${APP_EC2_USER}@${APP_EC2_HOST}" "mkdir -p /home/${APP_EC2_USER}/nt548-app"
+                            scp -o StrictHostKeyChecking=no docker-compose.yml "${APP_EC2_USER}@${APP_EC2_HOST}:/home/${APP_EC2_USER}/nt548-app/docker-compose.yml"
+                            docker save \
+                              "${IMAGE_PREFIX}/catalog-service:latest" \
+                              "${IMAGE_PREFIX}/order-service:latest" \
+                              "${IMAGE_PREFIX}/gateway-service:latest" \
+                              | ssh -o StrictHostKeyChecking=no "${APP_EC2_USER}@${APP_EC2_HOST}" "docker load"
+                            ssh -o StrictHostKeyChecking=no "${APP_EC2_USER}@${APP_EC2_HOST}" \
+                              "cd /home/${APP_EC2_USER}/nt548-app && docker compose up -d --no-build && docker compose ps"
+                        '''
+                    }
+                }
+            }
+        }
+
+        stage('Smoke Test') {
+            steps {
+                sh '''
+                    sleep 5
+                    curl -sf "http://${APP_EC2_HOST}:8000/health"
+                    echo ""
+                    curl -sf "http://${APP_EC2_HOST}:8000/api/products"
+                    echo ""
+                    curl -sf -X POST "http://${APP_EC2_HOST}:8000/api/orders" \
+                      -H "Content-Type: application/json" \
+                      -d '{"product_id": 1, "quantity": 2}'
+                    echo ""
+                '''
+            }
+        }
+    }
+}

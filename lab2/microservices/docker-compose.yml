@@ -1,0 +1,34 @@
+services:
+  catalog-service:
+    image: nt548-lab2/catalog-service:latest
+    build:
+      context: ./catalog-service
+    ports:
+      - "8001:8001"
+    restart: unless-stopped
+
+  order-service:
+    image: nt548-lab2/order-service:latest
+    build:
+      context: ./order-service
+    environment:
+      CATALOG_SERVICE_URL: http://catalog-service:8001
+    depends_on:
+      - catalog-service
+    ports:
+      - "8002:8002"
+    restart: unless-stopped
+
+  gateway-service:
+    image: nt548-lab2/gateway-service:latest
+    build:
+      context: ./gateway-service
+    environment:
+      CATALOG_SERVICE_URL: http://catalog-service:8001
+      ORDER_SERVICE_URL: http://order-service:8002
+    depends_on:
+      - catalog-service
+      - order-service
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
