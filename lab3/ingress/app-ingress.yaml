@@ -1,0 +1,24 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: nt548-app-ingress
+  namespace: nt548-app
+  annotations:
+    cert-manager.io/cluster-issuer: selfsigned-issuer
+spec:
+  ingressClassName: cilium
+  tls:
+    - hosts:
+        - app.REPLACE_WITH_EC2_IP.nip.io
+      secretName: nt548-app-tls
+  rules:
+    - host: app.REPLACE_WITH_EC2_IP.nip.io
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: gateway-service
+                port:
+                  number: 8000

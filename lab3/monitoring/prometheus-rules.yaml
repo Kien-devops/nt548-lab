@@ -1,0 +1,45 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: nt548-lab3-custom-rules
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: nt548-lab3-app-and-node-alerts
+      rules:
+        - alert: Nt548AppDown
+          expr: absent(up{job="gateway-service", namespace="nt548-app"} == 1)
+          for: 30s
+          labels:
+            severity: critical
+            team: nt548-devops
+          annotations:
+            summary: "Microservice target {{ $labels.job }} is down"
+            description: "Prometheus cannot scrape /metrics from {{ $labels.job }} in namespace {{ $labels.namespace }} for more than 30 seconds."
+
+        - alert: Nt548AppHighErrorRate
+          expr: |
+            (
+              sum(rate(http_requests_total{service="gateway-service", status=~"5.."}[2m]))
+              /
+              clamp_min(sum(rate(http_requests_total{service="gateway-service"}[2m])), 0.001)
+            ) > 0.05
+          for: 30s
+          labels:
+            severity: warning
+            team: nt548-devops
+          annotations:
+            summary: "High HTTP 5xx error rate on gateway-service"
+            description: "HTTP 5xx error rate on gateway-service exceeded 5% over the last 2 minutes."
+
+        - alert: Nt548NodeHighCpu
+          expr: (100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[2m])) * 100)) > 80
+          for: 1m
+          labels:
+            severity: warning
+            team: nt548-devops
+          annotations:
+            summary: "High CPU usage on node {{ $labels.instance }}"
+            description: "CPU utilization on node {{ $labels.instance }} exceeded 80% for 1 minute."

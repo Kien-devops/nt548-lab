@@ -1,0 +1,10 @@
+# Cilium Helm values (chart version 1.16.x) for single-node k3s (with k3s ServiceLB)
+kubeProxyReplacement: true
+operator:
+  replicas: 1
+ingressController:
+  enabled: true
+  default: true
+  loadbalancerMode: shared
+hubble:
+  enabled: false

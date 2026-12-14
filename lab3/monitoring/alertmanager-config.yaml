@@ -1,0 +1,34 @@
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: nt548-email-alert-config
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  route:
+    groupBy: ["alertname", "severity"]
+    groupWait: 10s
+    groupInterval: 30s
+    repeatInterval: 5m
+    receiver: email-alerts
+    routes:
+      - matchers:
+          - name: team
+            value: nt548-devops
+        receiver: email-alerts
+  receivers:
+    - name: email-alerts
+      emailConfigs:
+        - to: "REPLACE_WITH_EMAIL"
+          from: "REPLACE_WITH_EMAIL"
+          smarthost: "smtp.gmail.com:587"
+          authUsername: "REPLACE_WITH_EMAIL"
+          authPassword:
+            name: alertmanager-nt548-secret
+            key: smtp-password
+          requireTLS: true
+          sendResolved: true
+          headers:
+            - key: Subject
+              value: '[NT548-Lab3] [{{ .Status | toUpper }}] {{ .CommonLabels.alertname }}'

@@ -1,0 +1,46 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: nt548-monitoring-ingress
+  namespace: monitoring
+  annotations:
+    cert-manager.io/cluster-issuer: selfsigned-issuer
+spec:
+  ingressClassName: cilium
+  tls:
+    - hosts:
+        - prometheus.REPLACE_WITH_EC2_IP.nip.io
+        - alertmanager.REPLACE_WITH_EC2_IP.nip.io
+        - grafana.REPLACE_WITH_EC2_IP.nip.io
+      secretName: nt548-monitoring-tls
+  rules:
+    - host: prometheus.REPLACE_WITH_EC2_IP.nip.io
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: kps-prometheus
+                port:
+                  number: 9090
+    - host: alertmanager.REPLACE_WITH_EC2_IP.nip.io
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: kps-alertmanager
+                port:
+                  number: 9093
+    - host: grafana.REPLACE_WITH_EC2_IP.nip.io
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: kube-prometheus-stack-grafana
+                port:
+                  number: 80
